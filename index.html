@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Smart Foodie POS</title>
+    <!-- PWA Meta Tags -->
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#c2410c">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="apple-touch-icon" href="assets/logo.png">
+    <link rel="icon" type="image/png" href="assets/logo.png">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Dexie JS -->
+    <script src="https://unpkg.com/dexie/dist/dexie.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- jsPDF & AutoTable -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Outfit', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        .safe-bottom {
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+
+        .active-tab {
+            color: #c2410c;
+        }
+
+        .cart-drawer {
+            transform: translateY(100%);
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .cart-drawer.open {
+            transform: translateY(0);
+        }
+
+        .category-pill.active {
+            background-color: #c2410c;
+            color: white;
+            box-shadow: 0 4px 6px -1px rgb(194 65 12 / 0.3), 0 2px 4px -2px rgb(194 65 12 / 0.2);
+        }
+    </style>
+</head>
+
+<body class="bg-slate-50 text-slate-900 overflow-x-hidden">
+
+    <!-- Login View (Overlay) -->
+    <div id="login-view"
+        class="fixed inset-0 z-[200] bg-orange-700 flex flex-col items-center justify-center p-6 text-white transition-transform duration-300">
+        <div class="mb-8 flex flex-col items-center">
+            <div class="w-24 h-24 bg-white rounded-full flex items-center justify-center mb-4 shadow-lg">
+                <i data-lucide="chef-hat" class="w-12 h-12 text-orange-700"></i>
+            </div>
+            <h1 class="text-3xl font-bold">Smart Foodie</h1>
+            <p class="text-orange-100 opacity-80">POS System</p>
+        </div>
+
+        <div class="w-full max-w-xs bg-white/10 backdrop-blur-md p-6 rounded-3xl border border-white/20">
+            <p class="text-xs font-bold uppercase tracking-widest text-orange-100 mb-4 text-center">Enter Access PIN</p>
+
+            <div class="flex justify-center gap-3 mb-6">
+                <input type="password" id="login-pin" maxlength="4"
+                    class="w-full text-center bg-white/20 border-none rounded-xl py-3 text-2xl font-bold tracking-[1em] text-white placeholder-white/30 focus:ring-2 focus:ring-white outline-none"
+                    placeholder="....">
+            </div>
+
+            <button onclick="login()"
+                class="w-full py-4 bg-white text-orange-700 rounded-xl font-bold shadow-lg active:scale-95 transition-transform flex items-center justify-center gap-2">
+                <span>Login</span>
+                <i data-lucide="arrow-right" class="w-5 h-5"></i>
+            </button>
+        </div>
+
+        <p class="mt-8 text-xs text-orange-200">Default PINs: Admin (1234), Cashier (0000)</p>
+    </div>
+
+    <!-- App Container -->
+    <div id="app" class="max-w-md mx-auto min-h-screen flex flex-col relative pb-20 hidden"> <!-- Initially hidden -->
+
+        <!-- Header -->
+        <header id="main-header"
+            class="sticky top-0 z-30 bg-white/80 backdrop-blur-md border-b border-slate-200 px-4 pt-4 pb-2">
+            <div class="flex justify-between items-center mb-4">
+                <div>
+                    <h1 class="text-xl font-bold text-orange-700">Smart Foodie</h1>
+                    <p class="text-xs text-slate-500 font-medium" id="header-date"></p>
+                </div>
+                <button id="settings-btn" class="p-2 rounded-full bg-slate-100 text-slate-600">
+                    <i data-lucide="settings" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Search -->
+            <div class="relative mb-4" id="search-container">
+                <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                <input type="text" id="search-input" placeholder="Search food items..."
+                    class="w-full pl-10 pr-4 py-2 bg-slate-100 border-none rounded-xl text-sm focus:ring-2 focus:ring-orange-500/20 outline-none">
+            </div>
+
+            <!-- Categories -->
+            <div class="overflow-x-auto no-scrollbar -mx-4 px-4 flex gap-2 pb-2" id="category-list">
+                <!-- Categories will be injected here -->
+            </div>
+        </header>
+
+        <!-- Main Content Area -->
+        <main id="content" class="flex-1 px-4 py-4">
+            <!-- Home View: Product Grid -->
+            <div id="home-view" class="grid grid-cols-2 gap-3">
+                <!-- Products will be injected here -->
+            </div>
+
+            <!-- Kitchen View (Hidden by default) -->
+            <div id="kitchen-view" class="hidden">
+                <h2 class="text-lg font-bold mb-4 flex items-center gap-2">
+                    <i data-lucide="cooking-pot" class="w-5 h-5 text-orange-700"></i>
+                    Ongoing Orders
+                </h2>
+                <div id="pending-orders" class="space-y-3">
+                    <!-- Pending orders here -->
+                </div>
+            </div>
+
+            <!-- Reports View (Hidden by default) -->
+            <div id="reports-view" class="hidden">
+                <h2 class="text-lg font-bold mb-4 flex items-center gap-2">
+                    <i data-lucide="bar-chart-3" class="w-5 h-5 text-orange-700"></i>
+                    Daily Reports
+                </h2>
+                <div class="grid grid-cols-2 gap-3 mb-4">
+                    <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
+                        <p class="text-xs text-slate-500 mb-1">Total Sales</p>
+                        <p class="text-lg font-bold text-orange-700" id="total-sales-text">Rs. 0</p>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
+                        <p class="text-xs text-slate-500 mb-1">Orders</p>
+                        <p class="text-lg font-bold text-orange-700" id="total-orders-count">0</p>
+                    </div>
+                </div>
+                <button onclick="openBillsModal()" id="todays-bills-btn"
+                    class="w-full mb-6 py-3 bg-slate-100 hover:bg-orange-50 text-slate-600 hover:text-orange-700 rounded-xl font-bold text-sm flex items-center justify-center gap-2 border border-slate-200 transition-colors active:scale-95">
+                    <i data-lucide="copy" class="w-4 h-4"></i>
+                    බිල් Copy
+                </button>
+
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 mb-6">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="font-bold text-sm text-slate-600 uppercase tracking-wider">Top Selling Items</h3>
+                        <i data-lucide="star" class="w-4 h-4 text-orange-600"></i>
+                    </div>
+                    <div id="top-items-list" class="space-y-2">
+                        <!-- Top items here -->
+                    </div>
+                </div>
+
+                <!-- Advanced Reports Section -->
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 mb-6 transition-all">
+                    <h3
+                        class="font-bold text-sm text-slate-600 uppercase tracking-wider mb-4 border-b border-slate-50 pb-2">
+                        Advanced Reports</h3>
+
+                    <!-- Date Filters -->
+                    <div class="grid grid-cols-2 gap-3 mb-4">
+                        <div>
+                            <label class="block text-[10px] uppercase font-bold text-slate-400 mb-1">Date</label>
+                            <input type="date" id="report-date"
+                                class="w-full bg-slate-50 border border-slate-100 rounded-xl px-3 py-2 text-xs font-bold text-slate-600 outline-none focus:ring-2 focus:ring-orange-500/20">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] uppercase font-bold text-slate-400 mb-1">Month</label>
+                            <input type="month" id="report-month"
+                                class="w-full bg-slate-50 border border-slate-100 rounded-xl px-3 py-2 text-xs font-bold text-slate-600 outline-none focus:ring-2 focus:ring-orange-500/20">
+                        </div>
+                    </div>
+
+                    <!-- Daily Reports -->
+                    <div class="mb-4">
+                        <p class="text-[10px] font-bold text-orange-700 uppercase tracking-widest mb-2">Daily (Selected
+                            Date)</p>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button onclick="generateReport('daily-sales')"
+                                class="bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-orange-700 py-3 rounded-xl text-xs font-bold border border-slate-100 transition-colors flex flex-col items-center gap-1">
+                                <i data-lucide="file-bar-chart" class="w-4 h-4"></i>
+                                Sales Report
+                            </button>
+                            <button onclick="generateReport('daily-items')"
+                                class="bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-orange-700 py-3 rounded-xl text-xs font-bold border border-slate-100 transition-colors flex flex-col items-center gap-1">
+                                <i data-lucide="list" class="w-4 h-4"></i>
+                                Item Sales
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Monthly Reports -->
+                    <div>
+                        <p class="text-[10px] font-bold text-orange-700 uppercase tracking-widest mb-2">Monthly
+                            (Selected Month)</p>
+                        <div class="grid grid-cols-2 gap-2 mb-2">
+                            <button onclick="generateReport('monthly-sales')"
+                                class="bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-orange-700 py-3 rounded-xl text-xs font-bold border border-slate-100 transition-colors flex flex-col items-center gap-1">
+                                <i data-lucide="calendar" class="w-4 h-4"></i>
+                                Monthly Sales
+                            </button>
+                            <button onclick="generateReport('monthly-items')"
+                                class="bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-orange-700 py-3 rounded-xl text-xs font-bold border border-slate-100 transition-colors flex flex-col items-center gap-1">
+                                <i data-lucide="list-checks" class="w-4 h-4"></i>
+                                Item Summary
+                            </button>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2 mb-2">
+                            <button onclick="generateReport('monthly-category')"
+                                class="bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-orange-700 py-3 rounded-xl text-xs font-bold border border-slate-100 transition-colors flex flex-col items-center gap-1">
+                                <i data-lucide="layers" class="w-4 h-4"></i>
+                                Category Wise
+                            </button>
+                            <button onclick="generateReport('best-sellers')"
+                                class="bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-orange-700 py-3 rounded-xl text-xs font-bold border border-slate-100 transition-colors flex flex-col items-center gap-1">
+                                <i data-lucide="trophy" class="w-4 h-4"></i>
+                                Best Sellers
+                            </button>
+                            <button onclick="generateGRNReport()"
+                                class="bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-emerald-600 py-3 rounded-xl text-xs font-bold border border-slate-100 transition-colors flex flex-col items-center gap-1 col-span-2 mt-2">
+                                <i data-lucide="package" class="w-4 h-4"></i>
+                                Stock History (GRN)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Day End Action -->
+                <div class="mt-8 space-y-3">
+                    <button onclick="generateDayEndReport()"
+                        class="w-full py-4 bg-orange-700 text-white rounded-2xl font-bold flex items-center justify-center gap-2 shadow-lg shadow-orange-700/30 active:scale-95 transition-transform">
+                        <i data-lucide="file-text" class="w-5 h-5"></i>
+                        Print Day End Report
+                    </button>
+                    <button id="clear-data-btn"
+                        class="w-full py-4 bg-slate-100 text-red-500 rounded-2xl font-bold text-xs uppercase tracking-widest active:scale-95 transition-transform">
+                        Reset All Sales Data
+                    </button>
+                </div>
+            </div>
+
+
+
+            <!-- Settings View (Hidden by default) -->
+            <div id="settings-view" class="hidden">
+                <!-- Low Stock Alert Banner -->
+                <div id="low-stock-alert" class="hidden mb-4 p-4 bg-amber-50 border border-amber-200 rounded-2xl">
+                    <div class="flex items-center gap-2 mb-2">
+                        <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-600"></i>
+                        <h3 class="font-bold text-amber-800">අවම තොග අනතුරු ඇඟවීම</h3>
+                    </div>
+                    <div id="low-stock-list" class="text-sm text-amber-700 space-y-1"></div>
+                </div>
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-lg font-bold flex items-center gap-2">
+                        <i data-lucide="settings" class="w-5 h-5 text-orange-700"></i>
+                        Menu Management
+                    </h2>
+                    <button onclick="openAddItemModal()"
+                        class="bg-orange-700 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
+                        <i data-lucide="plus" class="w-4 h-4"></i>
+                        Add Item
+                    </button>
+                </div>
+                <!-- Bulk Update Button -->
+                <button onclick="openBulkGRNModal()"
+                    class="w-full mb-4 py-3 bg-emerald-50 text-emerald-700 rounded-xl font-bold flex items-center justify-center gap-2 border border-emerald-100 shadow-sm active:scale-95 transition-transform">
+                    <i data-lucide="layers" class="w-5 h-5"></i>
+                    Update All Stocks (Bulk)
+                </button>
+
+                <!-- Inventory Management Section -->
+                <div class="mb-6 p-4 bg-slate-50 rounded-2xl border border-slate-100">
+                    <h3 class="font-bold text-slate-700 mb-3 flex items-center gap-2">
+                        <i data-lucide="package" class="w-5 h-5 text-orange-700"></i>
+                        තොග පාලනය
+                    </h3>
+                    <button onclick="openInventorySection()" id="inv-ingredients-btn"
+                        class="w-full mb-2 py-2 px-4 bg-white rounded-xl text-left text-sm font-bold flex items-center justify-between border border-slate-200">
+                        <span>අමුද්‍රව්‍ය / Stock Entry</span>
+                        <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="openRecipeMapping()"
+                        class="w-full mb-2 py-2 px-4 bg-white rounded-xl text-left text-sm font-bold flex items-center justify-between border border-slate-200">
+                        <span>Recipe Mapping</span>
+                        <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="openWasteModal()"
+                        class="w-full mb-2 py-2 px-4 bg-white rounded-xl text-left text-sm font-bold flex items-center justify-between border border-slate-200">
+                        <span>Waste Tracking</span>
+                        <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="openWasteReportModal()"
+                        class="w-full py-2 px-4 bg-white rounded-xl text-left text-sm font-bold flex items-center justify-between border border-slate-200">
+                        <span>Waste Report</span>
+                        <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <div id="manage-menu-list" class="space-y-3 pb-24">
+                    <!-- Menu items with toggle will be here -->
+                </div>
+            </div>
+        </main>
+
+        <!-- Add Item Modal -->
+        <div id="add-item-modal" class="fixed inset-0 z-[70] hidden">
+            <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeAddItemModal()"></div>
+            <div class="absolute bottom-0 left-0 right-0 max-w-md mx-auto bg-white rounded-t-[2.5rem] p-6 shadow-2xl transition-transform duration-300 translate-y-full"
+                id="add-item-modal-content">
+                <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-6" onclick="closeAddItemModal()"></div>
+                <h2 class="text-xl font-bold mb-6">Add New Item</h2>
+                <form id="add-item-form" onsubmit="saveNewItem(event)" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Item
+                            Name</label>
+                        <input type="text" id="item-name" required placeholder="e.g. Chicken Burger"
+                            class="w-full px-4 py-3 bg-slate-100 border-none rounded-xl text-sm font-medium focus:ring-2 focus:ring-orange-500/20 outline-none">
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Price
+                                (Rs.)</label>
+                            <input type="number" id="item-price" required placeholder="0"
+                                class="w-full px-4 py-3 bg-slate-100 border-none rounded-xl text-sm font-medium focus:ring-2 focus:ring-orange-500/20 outline-none">
+                        </div>
+                        <div>
+                            <label
+                                class="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Category</label>
+                            <input type="text" id="item-category" required list="category-options"
+                                placeholder="Select/Type"
+                                class="w-full px-4 py-3 bg-slate-100 border-none rounded-xl text-sm font-medium focus:ring-2 focus:ring-orange-500/20 outline-none">
+                            <datalist id="category-options"></datalist>
+                        </div>
+                    </div>
+                    <div class="pt-4">
+                        <button type="submit"
+                            class="w-full py-4 bg-orange-700 text-white rounded-2xl font-bold shadow-lg shadow-orange-700/30 active:scale-95 transition-transform">
+                            Save Item
+                        </button>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Item Image
+                            (Optional)</label>
+                        <input type="file" id="item-image" accept="image/*"
+                            class="w-full text-xs text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-orange-50 file:text-orange-700 hover:file:bg-orange-100">
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- GRN Modal (Add Stock) -->
+        <div id="grn-modal" class="fixed inset-0 z-[80] hidden">
+            <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeGRNModal()"></div>
+            <div class="absolute bottom-0 left-0 right-0 max-w-md mx-auto bg-white rounded-t-[2.5rem] p-6 shadow-2xl transition-transform duration-300 translate-y-full"
+                id="grn-modal-content">
+                <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-6" onclick="closeGRNModal()"></div>
+                <h2 class="text-xl font-bold mb-1">Add Stock (GRN)</h2>
+                <p class="text-sm text-slate-500 mb-6 font-medium" id="grn-item-name">Item Name</p>
+
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Quantity to
+                            Add</label>
+                        <input type="number" id="grn-qty" required placeholder="0"
+                            class="w-full px-4 py-4 bg-emerald-50 text-emerald-900 border-none rounded-2xl text-xl font-bold focus:ring-2 focus:ring-emerald-500/20 outline-none">
+                    </div>
+                    <div class="pt-4">
+                        <button onclick="saveGRN()"
+                            class="w-full py-4 bg-emerald-600 text-white rounded-2xl font-bold shadow-lg shadow-emerald-600/30 active:scale-95 transition-transform flex items-center justify-center gap-2">
+                            <i data-lucide="package-plus" class="w-5 h-5"></i>
+                            Update Stock
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bulk GRN Modal -->
+        <div id="bulk-grn-modal" class="fixed inset-0 z-[90] hidden">
+            <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeBulkGRNModal()"></div>
+            <div class="absolute bottom-0 left-0 right-0 max-w-md mx-auto bg-white rounded-t-[2.5rem] p-6 shadow-2xl transition-transform duration-300 translate-y-full flex flex-col max-h-[90vh]"
+                id="bulk-grn-modal-content">
+                <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-4" onclick="closeBulkGRNModal()"></div>
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-xl font-bold">Bulk Stock Update</h2>
+                </div>
+
+                <div id="bulk-grn-list" class="space-y-3 overflow-y-auto flex-1 pr-2 mb-4">
+                    <!-- Items injected here -->
+                </div>
+
+                <div class="pt-2">
+                    <button onclick="saveBulkGRN()"
+                        class="w-full py-4 bg-emerald-600 text-white rounded-2xl font-bold shadow-lg shadow-emerald-600/30 active:scale-95 transition-transform flex items-center justify-center gap-2">
+                        <i data-lucide="save" class="w-5 h-5"></i>
+                        Save All Changes
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Navigation -->
+        <nav
+            class="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white border-t border-slate-200 px-6 py-3 flex justify-between items-center z-40 safe-bottom">
+            <button onclick="switchView('home')" id="nav-home" class="flex flex-col items-center gap-1 active-tab">
+                <i data-lucide="utensils-crosses" class="w-6 h-6"></i>
+                <span class="text-[10px] font-bold uppercase tracking-tighter text-inherit">POS</span>
+            </button>
+            <button id="view-cart-btn"
+                class="relative -mt-10 bg-orange-700 text-white w-14 h-14 rounded-full flex items-center justify-center shadow-lg shadow-orange-700/30 ring-4 ring-white">
+                <i data-lucide="shopping-basket" class="w-6 h-6"></i>
+                <span id="cart-count"
+                    class="absolute -top-1 -right-1 bg-slate-900 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full border-2 border-white">0</span>
+            </button>
+            <button onclick="switchView('kitchen')" id="nav-kitchen"
+                class="flex flex-col items-center gap-1 text-slate-400">
+                <i data-lucide="chef-hat" class="w-6 h-6"></i>
+                <span class="text-[10px] font-bold uppercase tracking-tighter text-inherit">Kitchen</span>
+            </button>
+            <button onclick="switchView('reports')" id="nav-reports"
+                class="flex flex-col items-center gap-1 text-slate-400">
+                <i data-lucide="line-chart" class="w-6 h-6"></i>
+                <span class="text-[10px] font-bold uppercase tracking-tighter text-inherit">Reports</span>
+            </button>
+        </nav>
+
+        <!-- Cart Drawer (Overlay) -->
+        <div id="cart-overlay"
+            class="fixed inset-0 bg-slate-900/40 z-50 hidden backdrop-blur-sm transition-opacity duration-300 opacity-0"
+            style="pointer-events: none;">
+        </div>
+        <div id="cart-drawer"
+            class="cart-drawer fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white z-[60] rounded-t-[2.5rem] shadow-2xl flex flex-col max-h-[85vh]">
+            <!-- Drawer Handle -->
+            <div class="w-full flex justify-center p-4 flex-shrink-0" onclick="toggleCart()">
+                <div class="w-12 h-1.5 bg-slate-200 rounded-full"></div>
+            </div>
+
+            <div class="px-6 pb-4 overflow-y-auto flex-1 min-h-0">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-xl font-bold">Your Order</h2>
+                    <button onclick="clearCart()" class="text-xs text-red-500 font-bold uppercase tracking-wider">Clear
+                        All</button>
+                </div>
+
+                <!-- Order Type Toggle -->
+                <div class="flex bg-slate-100 p-1 rounded-xl mb-6">
+                    <button onclick="setOrderType('takeaway')" id="type-takeaway"
+                        class="flex-1 py-2 text-sm font-bold rounded-lg bg-white shadow-sm text-slate-900">Takeaway</button>
+                    <button onclick="setOrderType('dinein')" id="type-dinein"
+                        class="flex-1 py-2 text-sm font-bold rounded-lg text-slate-500">Dine-in</button>
+                </div>
+
+                <!-- Table Number Input (Conditional) -->
+                <div id="table-input-container" class="mb-6 hidden">
+                    <label class="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Table
+                        Number</label>
+                    <div class="grid grid-cols-5 gap-2">
+                        <input type="number" id="table-no" placeholder="#"
+                            class="col-span-1 text-center py-2 bg-slate-100 border-none rounded-xl text-lg font-bold focus:ring-2 focus:ring-orange-500/20 outline-none">
+                        <div id="table-chips" class="col-span-4 flex gap-2 overflow-x-auto no-scrollbar">
+                            <!-- Quick chips for tables -->
+                            <button onclick="setTable(1)"
+                                class="px-4 py-2 bg-slate-100 rounded-xl text-sm font-bold">T1</button>
+                            <button onclick="setTable(2)"
+                                class="px-4 py-2 bg-slate-100 rounded-xl text-sm font-bold">T2</button>
+                            <button onclick="setTable(3)"
+                                class="px-4 py-2 bg-slate-100 rounded-xl text-sm font-bold">T3</button>
+                            <button onclick="setTable(4)"
+                                class="px-4 py-2 bg-slate-100 rounded-xl text-sm font-bold">T4</button>
+                            <button onclick="setTable(5)"
+                                class="px-4 py-2 bg-slate-100 rounded-xl text-sm font-bold">T5</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cart Items -->
+                <div id="cart-items" class="space-y-4 mb-8 overflow-y-auto max-h-[30vh] pr-1">
+                    <!-- Cart items will be injected here -->
+                </div>
+
+                <!-- Payment Method -->
+                <div class="mb-4">
+                    <label class="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-3">Payment
+                        Method</label>
+                    <div class="flex gap-2">
+                        <button onclick="setPaymentMethod('Cash')" id="pay-cash"
+                            class="flex-1 py-3 bg-white border-2 border-orange-600 text-orange-700 rounded-xl text-sm font-bold flex items-center justify-center gap-2">
+                            <i data-lucide="banknote" class="w-4 h-4"></i> Cash
+                        </button>
+                        <button onclick="setPaymentMethod('Card')" id="pay-card"
+                            class="flex-1 py-3 bg-slate-50 border-2 border-transparent text-slate-500 rounded-xl text-sm font-bold flex items-center justify-center gap-2">
+                            <i data-lucide="credit-card" class="w-4 h-4"></i> Card
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Customer dena mudala & Discount -->
+                <div class="mb-4 space-y-3 bg-slate-50 p-3 rounded-xl">
+                    <div id="cash-received-container">
+                        <label class="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Customer දෙන මුදල (Rs.)</label>
+                        <input type="number" id="cart-cash-received" placeholder="0" min="0"
+                            class="w-full bg-white border-none rounded-lg px-3 py-2 text-sm font-bold focus:ring-2 focus:ring-orange-500/20 outline-none">
+                    </div>
+                    <div>
+                        <label
+                            class="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Discount</label>
+                        <div class="flex gap-2">
+                            <select id="discount-type"
+                                class="bg-white rounded-lg px-2 text-sm font-bold border-none outline-none text-slate-500">
+                                <option value="amount">Rs.</option>
+                                <option value="percent">%</option>
+                            </select>
+                            <input type="number" id="cart-discount" placeholder="0"
+                                class="flex-1 bg-white border-none rounded-lg px-3 py-2 text-sm font-bold focus:ring-2 focus:ring-orange-500/20 outline-none">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Summary & Checkout -->
+                <div class="space-y-3 mb-6">
+                    <div class="flex justify-between items-center text-slate-500">
+                        <span class="text-sm">Subtotal</span>
+                        <span class="font-bold font-mono" id="cart-subtotal">Rs. 0</span>
+                    </div>
+                    <div class="flex justify-between items-center text-lg font-bold border-t border-slate-100 pt-3">
+                        <span>Total</span>
+                        <span class="text-orange-700 font-mono" id="cart-total">Rs. 0</span>
+                    </div>
+                    <div id="change-display" class="hidden flex justify-between items-center text-emerald-600 font-bold text-sm pt-1">
+                        <span>Change</span>
+                        <span id="cart-change">Rs. 0</span>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 mb-4">
+                    <button onclick="checkout('WhatsApp')"
+                        class="flex flex-col items-center justify-center p-4 bg-emerald-50 text-emerald-700 rounded-2xl border border-emerald-100 transition-transform active:scale-95">
+                        <i data-lucide="message-circle" class="w-6 h-6 mb-1"></i>
+                        <span class="text-[10px] font-bold uppercase tracking-tighter">WhatsApp</span>
+                    </button>
+                    <button onclick="checkout('Print')"
+                        class="flex flex-col items-center justify-center p-4 bg-slate-900 text-white rounded-2xl transition-transform active:scale-95">
+                        <i data-lucide="printer" class="w-6 h-6 mb-1"></i>
+                        <span class="text-[10px] font-bold uppercase tracking-tighter">Pay & Print</span>
+                    </button>
+                </div>
+                <div class="safe-bottom"></div>
+            </div>
+        </div>
+
+        <!-- Bills Modal (Copy & Print) -->
+        <div id="bills-modal" class="fixed inset-0 z-[95] hidden">
+            <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeBillsModal()"></div>
+            <div class="absolute bottom-0 left-0 right-0 max-w-md mx-auto bg-white rounded-t-[2.5rem] p-6 shadow-2xl max-h-[85vh] flex flex-col">
+                <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-4 cursor-pointer" onclick="closeBillsModal()"></div>
+                <h2 class="text-xl font-bold mb-4">අද බිල්</h2>
+                <div id="bills-modal-list" class="space-y-3 overflow-y-auto flex-1 min-h-0 pr-1">
+                    <!-- Bills with Copy & Print buttons -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Ingredients / Stock Entry Modal -->
+        <div id="ingredients-modal" class="fixed inset-0 z-[85] hidden">
+            <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeIngredientsModal()"></div>
+            <div class="absolute bottom-0 left-0 right-0 max-w-md mx-auto bg-white rounded-t-[2.5rem] p-6 shadow-2xl max-h-[85vh] flex flex-col">
+                <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-4 cursor-pointer" onclick="closeIngredientsModal()"></div>
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-xl font-bold">අමුද්‍රව්‍ය / Stock Entry</h2>
+                    <button onclick="openAddIngredientModal()" class="p-2 bg-orange-100 text-orange-700 rounded-xl">
+                        <i data-lucide="plus" class="w-5 h-5"></i>
+                    </button>
+                </div>
+                <div id="ingredients-list" class="overflow-y-auto flex-1 space-y-3 pr-1"></div>
+            </div>
+        </div>
+
+        <!-- Add Ingredient Modal -->
+        <div id="add-ingredient-modal" class="fixed inset-0 z-[86] hidden">
+            <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeAddIngredientModal()"></div>
+            <div class="absolute bottom-0 left-0 right-0 max-w-md mx-auto bg-white rounded-t-[2.5rem] p-6 shadow-2xl">
+                <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-4 cursor-pointer" onclick="closeAddIngredientModal()"></div>
+                <h2 class="text-xl font-bold mb-4">අමුද්‍රව්‍ය එකතු කරන්න</h2>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase mb-2">නම</label>
+                        <input type="text" id="ingredient-name" placeholder="e.g. Chicken" class="w-full px-4 py-3 bg-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-orange-500/20">
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-400 uppercase mb-2">Unit</label>
+                            <select id="ingredient-unit" class="w-full px-4 py-3 bg-slate-100 rounded-xl outline-none">
+                                <option value="kg">kg</option>
+                                <option value="g">g</option>
+                                <option value="pcs">pcs</option>
+                                <option value="L">L</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-400 uppercase mb-2">Threshold (අවම)</label>
+                            <input type="number" id="ingredient-threshold" placeholder="5" min="0" class="w-full px-4 py-3 bg-slate-100 rounded-xl outline-none">
+                        </div>
+                    </div>
+                    <button onclick="saveIngredient()" class="w-full py-4 bg-orange-700 text-white rounded-xl font-bold">Save</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Ingredient Stock Entry Modal -->
+        <div id="ingredient-stock-modal" class="fixed inset-0 z-[86] hidden">
+            <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeIngredientStockModal()"></div>
+            <div class="absolute bottom-0 left-0 right-0 max-w-md mx-auto bg-white rounded-t-[2.5rem] p-6 shadow-2xl">
+                <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-4 cursor-pointer" onclick="closeIngredientStockModal()"></div>
+                <h2 class="text-xl font-bold mb-1">Stock Entry</h2>
+                <p id="ingredient-stock-name" class="text-sm text-slate-500 mb-4">-</p>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase mb-2">එකතු කරන ගණන</label>
+                        <input type="number" id="ingredient-stock-qty" placeholder="0" min="0" class="w-full px-4 py-4 bg-emerald-50 rounded-xl text-xl font-bold outline-none">
+                    </div>
+                    <button onclick="saveIngredientStock()" class="w-full py-4 bg-emerald-600 text-white rounded-xl font-bold">Update Stock</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Recipe Mapping Modal -->
+        <div id="recipe-modal" class="fixed inset-0 z-[85] hidden">
+            <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeRecipeModal()"></div>
+            <div class="absolute bottom-0 left-0 right-0 max-w-md mx-auto bg-white rounded-t-[2.5rem] p-6 shadow-2xl max-h-[85vh] flex flex-col">
+                <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-4 cursor-pointer" onclick="closeRecipeModal()"></div>
+                <h2 class="text-xl font-bold mb-4">Recipe Mapping</h2>
+                <div class="mb-4">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-2">Menu Item</label>
+                    <select id="recipe-menu-select" onchange="loadRecipeForMenu()" class="w-full px-4 py-3 bg-slate-100 rounded-xl outline-none"></select>
+                </div>
+                <div id="recipe-list" class="space-y-3 flex-1 overflow-y-auto pr-1"></div>
+                <div class="mt-4 pt-4 border-t">
+                    <div class="flex gap-2 mb-2">
+                        <select id="recipe-ingredient-select" class="flex-1 px-3 py-2 bg-slate-100 rounded-xl text-sm outline-none"></select>
+                        <input type="number" id="recipe-qty" placeholder="Qty" min="0" step="0.01" class="w-20 px-3 py-2 bg-slate-100 rounded-xl text-sm outline-none">
+                        <button onclick="addRecipeItem()" class="px-4 py-2 bg-orange-700 text-white rounded-xl text-sm font-bold">Add</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Waste Tracking Modal -->
+        <div id="waste-modal" class="fixed inset-0 z-[85] hidden">
+            <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeWasteModal()"></div>
+            <div class="absolute bottom-0 left-0 right-0 max-w-md mx-auto bg-white rounded-t-[2.5rem] p-6 shadow-2xl overflow-y-auto max-h-[90vh]">
+                <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-4 cursor-pointer" onclick="closeWasteModal()"></div>
+                <h2 class="text-xl font-bold mb-4">Waste Tracking</h2>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase mb-2">දිනය</label>
+                        <input type="date" id="waste-date" class="w-full px-4 py-3 bg-slate-100 rounded-xl outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase mb-2">වර්ගය</label>
+                        <div class="flex bg-slate-100 p-1 rounded-xl">
+                            <button type="button" onclick="setWasteType('ingredient')" id="waste-type-ingredient" class="flex-1 py-2 rounded-lg text-sm font-bold bg-white shadow-sm text-slate-900">අමුද්‍රව්‍ය</button>
+                            <button type="button" onclick="setWasteType('menu')" id="waste-type-menu" class="flex-1 py-2 rounded-lg text-sm font-bold text-slate-500">Menu Item</button>
+                        </div>
+                    </div>
+                    <div id="waste-ingredient-section">
+                        <label class="block text-xs font-bold text-slate-400 uppercase mb-2">අමුද්‍රව්‍ය</label>
+                        <select id="waste-ingredient-select" class="w-full px-4 py-3 bg-slate-100 rounded-xl outline-none"></select>
+                    </div>
+                    <div id="waste-menu-section" class="hidden">
+                        <label class="block text-xs font-bold text-slate-400 uppercase mb-2">Menu Item (විකුණන බඩු)</label>
+                        <select id="waste-menu-select" class="w-full px-4 py-3 bg-slate-100 rounded-xl outline-none"></select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase mb-2">අයින් කරන ගණන</label>
+                        <input type="number" id="waste-qty" placeholder="0" min="0" class="w-full px-4 py-3 bg-red-50 rounded-xl outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase mb-2">හේතුව (Optional)</label>
+                        <input type="text" id="waste-reason" placeholder="e.g. නරක් වුණා" class="w-full px-4 py-3 bg-slate-100 rounded-xl outline-none">
+                    </div>
+                    <button onclick="saveWaste()" class="w-full py-4 bg-red-600 text-white rounded-xl font-bold">Waste Record කරන්න</button>
+                    <button onclick="closeWasteModal(); openWasteReportModal();" class="w-full py-3 bg-slate-100 text-slate-600 rounded-xl font-bold text-sm flex items-center justify-center gap-2">
+                        <i data-lucide="file-text" class="w-4 h-4"></i>
+                        Waste Report බලන්න
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Waste Report Modal -->
+        <div id="waste-report-modal" class="fixed inset-0 z-[85] hidden">
+            <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeWasteReportModal()"></div>
+            <div class="absolute bottom-0 left-0 right-0 max-w-md mx-auto bg-white rounded-t-[2.5rem] p-6 shadow-2xl max-h-[85vh] flex flex-col">
+                <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-4 cursor-pointer" onclick="closeWasteReportModal()"></div>
+                <h2 class="text-xl font-bold mb-4">Waste Report</h2>
+                <div class="grid grid-cols-2 gap-3 mb-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase mb-1">මුල් දිනය</label>
+                        <input type="date" id="waste-report-from" class="w-full px-3 py-2 bg-slate-100 rounded-xl text-sm outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase mb-1">අවසන් දිනය</label>
+                        <input type="date" id="waste-report-to" class="w-full px-3 py-2 bg-slate-100 rounded-xl text-sm outline-none">
+                    </div>
+                </div>
+                <div class="flex gap-2 mb-4">
+                    <button onclick="loadWasteReport()" class="flex-1 py-2 bg-orange-700 text-white rounded-xl font-bold text-sm">Filter කරන්න</button>
+                    <button onclick="downloadWasteReportPDF()" class="flex-1 py-2 bg-slate-800 text-white rounded-xl font-bold text-sm flex items-center justify-center gap-1">
+                        <i data-lucide="file-down" class="w-4 h-4"></i> PDF
+                    </button>
+                </div>
+                <div id="waste-report-list" class="overflow-y-auto flex-1 space-y-2 pr-1"></div>
+            </div>
+        </div>
+
+        <!-- Day End Settlement Modal -->
+        <div id="day-end-modal" class="fixed inset-0 z-[100] hidden">
+            <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeDayEndModal()"></div>
+            <div class="absolute bottom-0 left-0 right-0 max-w-md mx-auto bg-white rounded-t-[2.5rem] p-6 shadow-2xl transition-transform duration-300 translate-y-full"
+                id="day-end-modal-content">
+                <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-6" onclick="closeDayEndModal()"></div>
+                <h2 class="text-xl font-bold mb-2">Day End Settlement</h2>
+                <p class="text-xs text-slate-500 mb-6 font-medium">Please enter the actual cash collected today.</p>
+
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Hand-in
+                            Cash
+                            (Rs.)</label>
+                        <input type="number" id="hand-in-cash" required placeholder="0"
+                            class="w-full px-4 py-4 bg-slate-100 border-none rounded-2xl text-xl font-bold focus:ring-2 focus:ring-orange-500/20 outline-none">
+                    </div>
+                    <div class="pt-4">
+                        <button onclick="processDayEnd()"
+                            class="w-full py-4 bg-orange-700 text-white rounded-2xl font-bold shadow-lg shadow-orange-700/30 active:scale-95 transition-transform">
+                            Generate Final Report
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Success Overlay -->
+        <div id="success-overlay"
+            class="fixed inset-0 z-[100] bg-orange-700 flex flex-col items-center justify-center text-white hidden">
+            <div class="w-20 h-20 bg-white/20 rounded-full flex items-center justify-center mb-4 scale-animation">
+                <i data-lucide="check" class="w-10 h-10"></i>
+            </div>
+            <h2 class="text-2xl font-bold mb-2">Order Placed!</h2>
+            <p id="success-bill-no" class="text-lg font-bold mb-1"></p>
+            <p class="text-orange-100">Chef is starting to cook...</p>
+        </div>
+
+    </div>
+
+    <!-- Scripts -->
+    <script src="js/db.js"></script>
+    <script src="js/app.js"></script>
+    <script>
+        // Initialize Lucide Icons
+        lucide.createIcons();
+
+        // Update current date
+        const options = { weekday: 'long', month: 'short', day: 'numeric' };
+        document.getElementById('header-date').innerText = new Date().toLocaleDateString('en-US', options);
+
+        // Register Service Worker
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js')
+                    .then(reg => console.log('Service Worker registered'))
+                    .catch(err => console.log('Service Worker failed', err));
+            });
+        }
+    </script>
+</body>
+
+</html>
